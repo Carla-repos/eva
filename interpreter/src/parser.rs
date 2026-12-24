@@ -58,7 +58,7 @@ impl Parser {
         let mut finished_word = false;
         let mut already_pushed = false;
         while let Some(c) = self.next() {
-            if ( c.is_whitespace() || c == ':' || c == '(' || c == ')' || c == ',' ) && already_pushed {
+            if ( c.is_whitespace() || matches!(c, ':' | '(' | ')' | ',' | ']' | '}') ) && already_pushed {
                 self.data.insert(0, c);
                 finished_word = true;
                 break;
@@ -72,7 +72,8 @@ impl Parser {
             already_pushed = true;
         }
 
-        if! finished_word {
+        // the end of the file also ends a word
+        if! finished_word && ! already_pushed {
             return None;
         }
 
@@ -103,7 +104,10 @@ impl Parser {
                 };
 
                 while c2.is_whitespace() {
-                    c2 = self.next().unwrap();
+                    let Some(c3) = self.next() else {
+                        return;
+                    };
+                    c2 = c3;
                 }
 
                 if c2 == '\'' {
@@ -126,6 +130,16 @@ impl Parser {
         }
 
         match c {
+            '"' => {
+                let mut str = String::new();
+                loop {
+                    match self.next()? {
+                        '"' => return Some(EvaValue::String(str)),
+                        c => str.push(c)
+                    }
+                }
+            }
+
             '{' => {
                 let mut map: Vec<_> = Vec::new();
 
@@ -140,15 +154,16 @@ impl Parser {
                         col = self.next()?;
                     }
 
+                    // `{ }`, and the comma after the last field
+                    if col == '}' {
+                        break;
+                    }
+
                     let identifier;
                     if col == '[' {
-                        let Some(word) = self.next_word() else {
-                            return None;
-                        };
-
                         self.comment();
 
-                        let Some(value) = self.complex(&word) else {
+                        let Some(value) = self.next_value() else {
                             return None;
                         };
 
@@ -198,6 +213,11 @@ impl Parser {
                         return None;
                     };
 
+                    // the comma between the fields is optional
+                    if op == ',' {
+                        continue;
+                    }
+
                     if op != '}' {
                         self.data.insert(0, op);
                         continue;
@@ -214,6 +234,11 @@ impl Parser {
 
                 loop {
                     self.comment();
+
+                    // `[ ]`, and the comma after the last value
+                    if self.data.first() == Some(&']') {
+                        break;
+                    }
 
                     let Some(value) = self.next_value() else {
                         break;
